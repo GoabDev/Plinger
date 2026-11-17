@@ -33,7 +33,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       const wave = await client.from("wave10_proofs").select("proof_id").eq("proof_id", id).maybeSingle();
       if (wave.error) throw wave.error;
       if (wave.data) {
-        if (input.status !== "paid") return NextResponse.json({ error: "Recorded Wave 10 payments cannot be cleared" }, { status: 409 });
+        if (input.status !== "paid") return NextResponse.json({ error: "Recorded referral bonus payments cannot be cleared" }, { status: 409 });
         const rate = await getUsdNgnRate();
         if (rate.rateMicros !== input.rateMicros || !input.expectedStroops)
           return NextResponse.json({ error: "Refresh earnings and confirm the current payout amount and rate" }, { status: 409 });

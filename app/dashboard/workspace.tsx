@@ -108,7 +108,7 @@ const subtitles: Record<View, string> = {
   repositories: "Your recently updated repositories, together in one place.",
   scouters: "Personal GitHub accounts connected to Plinger and their work.",
   earnings: "Verified withdrawals, referral bonuses, and scouter payouts.",
-  referrals: "Wave 10 referrals and confirmed participation.",
+  referrals: "Monthly referral rounds and confirmed participation.",
   issues: "Open work, assignments, and the details that matter.",
   "closed-issues": "Recently closed issues across your repositories.",
   "pull-requests":

@@ -1,15 +1,35 @@
 import { describe, expect, it } from "vitest";
-import { earningBalance, referralsOpen, WAVE_END, WAVE_START } from "./rules";
+import { earningBalance, referralsOpen, referralBounds, currentReferralRound } from "./rules";
 
+const window = { startDate: "2026-11-18", endDate: "2026-11-25" };
+const { start, end } = referralBounds(window);
 const proof = { amount_stroops: "1000000000", payout_status: "unpaid", payout_scouter_share_stroops: null, payout_amount_kobo: null };
-describe("Wave 10 referral earnings", () => {
-  it("uses Lagos boundaries with an exclusive closing date", () => {
-    expect(referralsOpen(Date.parse(WAVE_START) - 1)).toBe(false);
-    expect(referralsOpen(Date.parse(WAVE_START))).toBe(true);
-    expect(referralsOpen(Date.parse(WAVE_END) - 1)).toBe(true);
-    expect(referralsOpen(Date.parse(WAVE_END))).toBe(false);
+describe("Monthly referral earnings", () => {
+  it("selects the open or next scheduled round, and retains the latest closed history", () => {
+    const rounds = [
+      { id: "2026-11", name: "November 2026", ...window },
+      { id: "2026-10", name: "October 2026", startDate: "2026-10-15", endDate: "2026-10-22" },
+      { id: "2026-12", name: "December 2026", startDate: "2026-12-18", endDate: "2026-12-25" },
+    ];
+    expect(currentReferralRound(rounds, Date.parse("2026-11-16T12:00:00Z"))?.id).toBe("2026-11");
+    expect(currentReferralRound(rounds, Date.parse("2026-11-25T22:59:59Z"))?.id).toBe("2026-11");
+    expect(currentReferralRound(rounds, Date.parse("2026-11-25T23:00:00Z"))?.id).toBe("2026-12");
+    expect(currentReferralRound(rounds, Date.parse("2027-01-01T00:00:00Z"))?.id).toBe("2026-12");
+    expect(currentReferralRound([])).toBeUndefined();
   });
-  it("only increases explicitly assigned Wave 10 earnings", () => {
+  it("uses Lagos boundaries with an exclusive closing date", () => {
+    expect(referralsOpen(window, start - 1)).toBe(false);
+    expect(referralsOpen(window, start)).toBe(true);
+    expect(referralsOpen(window, end - 1)).toBe(true);
+    expect(referralsOpen(window, end)).toBe(false);
+  });
+  it("uses updated dates and includes the entire closing day in Lagos", () => {
+    expect(new Date(start).toISOString()).toBe("2026-11-17T23:00:00.000Z");
+    expect(new Date(end).toISOString()).toBe("2026-11-25T23:00:00.000Z");
+    expect(referralsOpen(window, Date.parse("2026-10-18T12:00:00Z"))).toBe(false);
+    expect(referralsOpen({ startDate: "2026-12-31", endDate: "2026-12-31" }, Date.parse("2026-12-31T22:59:59Z"))).toBe(true);
+  });
+  it("only increases explicitly assigned monthly earnings", () => {
     expect(earningBalance({ ...proof, referralEligible: true }).scouter).toBe(600000000n);
     expect(earningBalance({ ...proof, wave10: true }).scouter).toBe(600000000n);
     expect(earningBalance({ ...proof, wave10: true, referralEligible: true }).scouter).toBe(700000000n);

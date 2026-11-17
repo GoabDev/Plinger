@@ -50,7 +50,7 @@ export type ScouterPrivateState = {
   bankUpdatedAt: string | null;
 };
 
-export type WithdrawalProofSummary = Partial<Pick<ReferralEarning, "wave10" | "referralEligible" | "bonusPaidStroops" | "bonusPaidKobo">> & {
+export type WithdrawalProofSummary = Partial<Pick<ReferralEarning, "wave10" | "referralRoundId" | "referralRoundName" | "referralEligible" | "bonusPaidStroops" | "bonusPaidKobo">> & {
   id: string;
   filename: string;
   status: string;
