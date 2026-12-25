@@ -2,16 +2,20 @@
 
 import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { githubSyncMutationKey, syncGitHub } from "../../lib/github/client";
 import { adminScouterQueryKey } from "../../lib/scouter/admin-client";
 
 export default function ScouterSync({ login, hasPat }: { login: string; hasPat: boolean }) {
   const client = useQueryClient();
+  const router = useRouter();
   const syncing = useIsMutating({ mutationKey: githubSyncMutationKey }) > 0;
   const mutation = useMutation({
     mutationKey: githubSyncMutationKey,
     mutationFn: () => syncGitHub("all", login),
     onSettled: async () => {
+      // A sync can store partial progress even when it reports a failure.
+      router.refresh();
       await client.invalidateQueries({ queryKey: adminScouterQueryKey(login) });
     },
   });

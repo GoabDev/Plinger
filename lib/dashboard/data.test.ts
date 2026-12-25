@@ -11,7 +11,7 @@ afterEach(() => {
 });
 
 describe("dashboard work coverage", () => {
-  it("retains older linked PRs as issue context without adding them to the month's PR list", async () => {
+  it("retains older closed linked PRs as issue context without adding them to the month's PR list", async () => {
     vi.stubEnv("SUPABASE_URL", "https://database.example");
     vi.stubEnv("SUPABASE_SECRET_KEY", "test-key");
     vi.stubGlobal("fetch", vi.fn(async (input: URL | RequestInfo) => {
@@ -26,7 +26,7 @@ describe("dashboard work coverage", () => {
       if (table === "pull_requests" && url.searchParams.has("github_pull_request_id")) {
         expect(url.searchParams.get("github_pull_request_id")).toBe("in.(9)");
         expect(url.searchParams.has("or")).toBe(false);
-        rows = [{ github_pull_request_id: 9, opened_at: "2026-08-01T00:00:00Z", state: "open", merged: false }];
+        rows = [{ github_pull_request_id: 9, closed_at: "2026-08-01T00:00:00Z", state: "closed", merged: false }];
       }
       return new Response(JSON.stringify(rows), { headers: { "content-range": `*/${rows.length}` } });
     }));
@@ -36,7 +36,7 @@ describe("dashboard work coverage", () => {
     expect(result.links.data).toEqual([{ github_issue_id: 1, github_pull_request_id: 9 }]);
   });
 
-  it("filters by creation, closure and merge dates instead of the latest update date", async () => {
+  it("includes open work from earlier waves while filtering closures and merges by month", async () => {
     vi.stubEnv("SUPABASE_URL", "https://database.example");
     vi.stubEnv("SUPABASE_SECRET_KEY", "test-key");
     vi.stubGlobal("fetch", vi.fn(async (input: URL | RequestInfo) => {
@@ -44,24 +44,53 @@ describe("dashboard work coverage", () => {
       const table = url.pathname.split("/").at(-1);
       let rows: unknown[] = [];
       if (table === "issues") {
-        const column = url.searchParams.get("state") === "eq.open" ? "opened_at" : "closed_at";
-        expect(url.searchParams.get("and")).toBe(`(${column}.gte.2026-09-01T00:00:00.000Z,${column}.lt.2026-10-01T00:00:00.000Z)`);
+        if (url.searchParams.get("state") === "eq.open") {
+          expect(url.searchParams.has("and")).toBe(false);
+        } else {
+          expect(url.searchParams.get("and")).toBe("(closed_at.gte.2026-09-01T00:00:00.000Z,closed_at.lt.2026-10-01T00:00:00.000Z)");
+        }
       }
       if (table === "webhook_events") expect(url.searchParams.get("and")).toContain("received_at.gte.2026-09-01");
       if (table === "pull_requests") {
         expect(url.searchParams.get("or")).toContain("and(merged_at.gte.2026-09-01");
+        expect(url.searchParams.get("or")).toContain("and(state.eq.open,merged.eq.false)");
         rows = [
           { github_pull_request_id: 1, state: "open", merged: false, opened_at: "2026-09-01T00:00:00Z" },
           { github_pull_request_id: 2, state: "closed", merged: true, opened_at: "2025-01-01T00:00:00Z", merged_at: "2026-09-30T23:59:59Z" },
           { github_pull_request_id: 3, state: "closed", merged: false, opened_at: "2025-01-01T00:00:00Z", closed_at: "2026-09-10T00:00:00Z" },
           { github_pull_request_id: 4, state: "closed", merged: true, opened_at: "2026-09-01T00:00:00Z", merged_at: "2026-10-01T00:00:00Z" },
+          { github_pull_request_id: 5, state: "open", merged: false, opened_at: "2025-01-01T00:00:00Z" },
         ];
       }
       return new Response(JSON.stringify(rows), { headers: { "content-range": `*/${rows.length}` } });
     }));
     const result = await getDashboardData("2026-09");
-    expect(result.openPullRequests.data.map((pr) => pr.github_pull_request_id)).toEqual([1, 3]);
+    expect(result.openPullRequests.data.map((pr) => pr.github_pull_request_id)).toEqual([1, 3, 5]);
     expect(result.mergedPullRequests.data.map((pr) => pr.github_pull_request_id)).toEqual([2]);
+  });
+
+  it("shows EmmanuelAjogu's November issues #15 and #17 in December and other selected months", async () => {
+    vi.stubEnv("SUPABASE_URL", "https://database.example");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "test-key");
+    const issues = [15, 17].map((number) => ({
+      github_issue_id: number, github_issue_number: number, state: "open",
+      opened_at: "2026-11-23T18:41:44Z", updated_at: "2026-12-19T20:01:54Z",
+      assignee_logins: ["EmmanuelAjogu"], url: `https://github.com/forever8896/dvdnd/issues/${number}`,
+    }));
+    vi.stubGlobal("fetch", vi.fn(async (input: URL | RequestInfo) => {
+      const url = new URL(String(input));
+      let rows: unknown[] = [];
+      if (url.pathname.endsWith("/issues") && url.searchParams.get("state") === "eq.open") {
+        // Simulate the production filter that previously removed these rows.
+        rows = url.searchParams.has("and") ? [] : issues;
+      }
+      return new Response(JSON.stringify(rows), { headers: { "content-range": `*/${rows.length}` } });
+    }));
+    for (const month of ["2026-12", "2027-01", "all"]) {
+      const result = await getDashboardData(month);
+      expect(result.openIssues.data.map((issue) => issue.github_issue_number)).toEqual([15, 17]);
+      expect(result.errors).toEqual([]);
+    }
   });
 
   it("loads beyond the old issue/link caps and the API row cap, including older linked PRs", async () => {

@@ -139,16 +139,16 @@ merge state is shown as "Checking," not "Ready."
 The dashboard defaults to the current UTC month. **Wave month** selects any
 month using the shadcn Calendar/Popover picker, **Current month** resets the selection, and **All time** shows synced
 history. The month stays in the dashboard URL so selections can be bookmarked.
-Open issues and open PRs use their creation date; closed issues and unmerged
+Open issues and open PRs carry over from every month; closed issues and unmerged
 closed PRs use their closure date; merged PRs use their merge date. Activity uses
 the webhook receipt date. Older work finished in the selected month is included.
 These lists show current GitHub states, not a snapshot of state at month end.
 Repository connections, the Scouter directory, and earnings keep their own scope.
 
-**Sync selected month** searches assigned issues and authored PRs for every
-Scouter with a saved PAT using both creation and closure windows, and imports
+**Sync open work & month** searches all open assigned issues and authored PRs for every
+Scouter with a saved PAT, plus work closed in the selected month, and imports
 their GitHub relationships. Related records can be imported outside the month
-so links stay intact; list entries follow the selected period. Monthly scans
+so links stay intact; closed and merged list entries follow the selected period. Monthly scans
 never advance full-history checkpoints or retire absent assignments. Choosing
 **All time** exposes **Sync all history**, which also advances the bounded
 historical scan and checks App-connected repositories and linked open PRs.
@@ -157,7 +157,11 @@ historical scan and checks App-connected repositories and linked open PRs.
 
 The GitHub Actions workflow in `.github/workflows/sync-github.yml` calls the
 same protected sync endpoint four times an hour and every two hours. Routine
-runs reconcile the current UTC month. In **Run workflow**, set `month` to
+runs use the last successful update checkpoint across every month. The two-hour
+full job resumes historical recovery for three Scouters at a time in a separate
+request budget; it does not repeat the recent-work poll or repository sweep. Blank
+`month` inputs default to `all`, including scheduled requests without a month.
+In **Run workflow**, set `month` to
 `YYYY-MM` to recover a past wave, or `all` with `mode: full` to advance history.
 The optional `scouter` input restricts recovery to one GitHub login. Targeted
 recovery jobs use separate concurrency groups so a newer Scouter request does
@@ -165,6 +169,19 @@ not cancel another account's pending recovery.
 Webhooks continue updating installed repositories immediately. Scheduled runs
 may be delayed or missed by GitHub Actions, so this is periodic reconciliation
 rather than a guarantee of exact 15-minute freshness.
+
+The dashboard warns about missing tokens, failed/pending recent syncs, recent
+checkpoints older than two hours, and incomplete or stale history scans. "Data
+loaded" is the database read time, not proof of a successful GitHub sync.
+Manual Scouter syncs refresh both the profile and the dashboard. Failed sync
+messages remain visible until another sync, rather than disappearing on a timer.
+
+If runtime logs show `PGRST303: JWT issued at future`, check the hosted
+PostgREST version before rotating keys. Supabase documents a timestamp-validation
+bug in older releases and recommends updating the project's infrastructure to
+PostgREST 14.18 or newer. See [Supabase's troubleshooting guide](https://supabase.com/kb/troubleshooting/postgrest-error-pgrst303-jwt-issued-at-future-dc3630).
+Schedule any required production interruption, then verify a targeted Scouter
+sync and an all-month poll before considering synchronization restored.
 
 Generate a dedicated secret:
 

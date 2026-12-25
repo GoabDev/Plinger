@@ -124,11 +124,12 @@ async function syncRecentScouterWork(profile: ScouterTokenRow, lastCompletedAt: 
   const repositoryCache = new Map<string, GitHubRepository>();
   const result = { pagesChecked: 0, issuesChecked: 0, pullRequestsChecked: 0, linksChecked: 0, complete: false };
   // A monthly scan is partial coverage: never retire absent assignments or advance global checkpoints.
-  for (const dateFilter of month ? [monthSearch(month, "created"), monthSearch(month, "closed")] : [undefined]) {
+  // Monthly reporting must also discover outstanding work carried over from older waves.
+  for (const dateFilter of month ? ["is:open", monthSearch(month, "closed")] : [undefined]) {
     for (let page = 1; ; page++) {
       const response = await fetchAssignedIssuesPage({ token: pat, login: tokenOwner.login, page, updatedSince: month ? undefined : since, dateFilter, repositoryCache });
-      const relationships = await fetchAssignedIssueRelationships({ token: pat, issues: response.issues });
       await storeRecentAssignedIssuePage(profile, response.issues);
+      const relationships = await fetchAssignedIssueRelationships({ token: pat, issues: response.issues });
       await storePullRequestsAndLinks({
         pullRequests: relationships.pullRequests,
         links: relationships.links,
@@ -433,8 +434,8 @@ async function syncScouterWork(
           page,
           repositoryCache,
         });
-        const relationships = await fetchAssignedIssueRelationships({ token: pat, issues: response.issues });
         await storeAssignedIssuePage(profile, runId, response.issues);
+        const relationships = await fetchAssignedIssueRelationships({ token: pat, issues: response.issues });
         await storePullRequestsAndLinks({
           pullRequests: relationships.pullRequests,
           links: relationships.links,
@@ -839,7 +840,11 @@ function compareCandidates(
       : 2;
   const difference = priority(leftState) - priority(rightState);
   if (difference) return difference;
-  const leftTime = leftState?.last_completed_at ?? leftState?.updated_at ?? "";
-  const rightTime = rightState?.last_completed_at ?? rightState?.updated_at ?? "";
+  // Failed credentials must not permanently occupy every bounded recovery slot.
+  const attemptTime = (state: SyncStateRow | undefined) => state?.status === "failed"
+    ? state.updated_at
+    : state?.last_completed_at ?? state?.updated_at ?? "";
+  const leftTime = attemptTime(leftState);
+  const rightTime = attemptTime(rightState);
   return leftTime.localeCompare(rightTime);
 }

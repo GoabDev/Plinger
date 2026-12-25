@@ -7,6 +7,9 @@ export function describeSyncError(error: unknown): string {
   if (["PGRST204", "PGRST205", "42703", "42P01"].includes(code)) {
     return "Sync database schema is missing a required table or column. Apply the Plinger Supabase migrations and reload its schema cache.";
   }
+  if (code === "PGRST303" && message === "JWT issued at future") {
+    return "Supabase rejected the sync because of a token timestamp mismatch (JWT issued at future). Check the project's PostgREST version and available infrastructure updates; this does not necessarily mean the API key is invalid.";
+  }
   if (["PGRST301", "PGRST302", "PGRST303", "42501"].includes(code) || message === "Invalid API key") {
     return "Sync database access was denied. Check SUPABASE_SECRET_KEY (or SUPABASE_SERVICE_ROLE_KEY) for the configured Supabase project.";
   }

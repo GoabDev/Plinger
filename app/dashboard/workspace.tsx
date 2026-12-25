@@ -45,6 +45,7 @@ import type {
 import { prStatus } from "../../lib/dashboard/status";
 import { githubSyncMutationKey, syncGitHub } from "../../lib/github/client";
 import type { ScouterRow } from "../../lib/dashboard/scouters";
+import type { SyncHealth } from "../../lib/dashboard/sync-health";
 import ScoutersView from "./scouters-view";
 import EarningsView from "./earnings-view";
 import ReferralsView from "./referrals-view";
@@ -89,6 +90,7 @@ type Props = {
   connected: boolean;
   failed: boolean;
   fetchedAt: number;
+  syncHealth: SyncHealth;
 };
 const navigation: { id: View; label: string; icon: LucideIcon }[] = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
@@ -134,6 +136,7 @@ export default function DashboardWorkspace({
   connected,
   failed,
   fetchedAt,
+  syncHealth,
 }: Props) {
   const router = useRouter();
   const reduceMotion = useReducedMotion();
@@ -174,11 +177,19 @@ export default function DashboardWorkspace({
     },
   });
   useEffect(() => {
-    if (!syncMessage) return;
+    if (!syncMessage || syncFailed) return;
     const timeout = window.setTimeout(() => setSyncMessage(""), 6000);
     return () => window.clearTimeout(timeout);
-  }, [syncMessage]);
+  }, [syncMessage, syncFailed]);
   const title = navigation.find((item) => item.id === view)!.label;
+  const syncWarnings = [
+    syncHealth.unavailable ? "GitHub sync status could not be loaded." : "",
+    syncHealth.failed.length ? `Recent sync failed for ${syncHealth.failed.map((login) => `@${login}`).join(", ")}.` : "",
+    syncHealth.missingToken ? `${syncHealth.missingToken} scouters need a GitHub token.` : "",
+    syncHealth.pending ? `${syncHealth.pending} scouters are waiting for their first recent-work sync.` : "",
+    syncHealth.stale ? `${syncHealth.stale} scouters have not synced recent work in over two hours.` : "",
+    syncHealth.historyIncomplete ? `${syncHealth.historyIncomplete} scouters still need a complete history check.` : "",
+  ].filter(Boolean);
   const match = (...values: (string | null | undefined)[]) =>
     values.join(" ").toLowerCase().includes(query.trim().toLowerCase());
   const filteredEvents = events.filter(
@@ -395,7 +406,7 @@ export default function DashboardWorkspace({
                 aria-busy={pending || syncMutation.isPending}
               >
                 <RefreshCw size={15} className={pending || syncMutation.isPending ? "spinning" : ""} />
-                {pending || syncMutation.isPending ? "Syncing" : month === "all" ? "Sync all history" : "Sync selected month"}
+                {pending || syncMutation.isPending ? "Syncing" : month === "all" ? "Sync all history" : "Sync open work & month"}
               </button>
               <a
                 className="button button-black"
@@ -417,14 +428,14 @@ export default function DashboardWorkspace({
                 onClick={() => startTransition(() => router.push(`/dashboard?month=${currentMonth()}`, { scroll: false }))}>Current month</button>
               <button className="button button-white" disabled={pending || syncMutation.isPending} aria-pressed={month === "all"}
                 onClick={() => startTransition(() => router.push("/dashboard?month=all", { scroll: false }))}>All time</button>
-              <span className="snapshot-note">{month === "all" ? "All synced history" : "Opened work, closures and merges in this month"}</span>
+              <span className="snapshot-note">{month === "all" ? "All synced history" : "All open work, plus closures and merges in this month"}</span>
             </div>
           )}
           <AnimatePresence initial={false}>
             {syncMessage ? (
               <motion.p
                 className={`sync-message ${syncFailed ? "sync-error" : ""}`}
-                role="status"
+                role={syncFailed ? "alert" : "status"}
                 initial={reduceMotion ? false : { opacity: 0, y: -4 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
@@ -434,6 +445,16 @@ export default function DashboardWorkspace({
               </motion.p>
             ) : null}
           </AnimatePresence>
+          {view !== "earnings" && view !== "referrals" && syncWarnings.length > 0 && (
+            <div className="connection-notice" role="status">
+              <RefreshCw size={19} />
+              <div>
+                <strong>GitHub data may be incomplete</strong>
+                <p>{syncWarnings.join(" ")}</p>
+                <button type="button" className="button button-white" onClick={() => navigate("scouters")}>Review scouter syncs</button>
+              </div>
+            </div>
+          )}
           {view !== "referrals" && (!connected || failed) && (
             <div className="connection-notice" role="status">
               <Inbox size={19} />
@@ -510,7 +531,7 @@ export default function DashboardWorkspace({
             <span className="snapshot-note">
               {month === "all" ? "All time" : month} <span>·</span>
               <time dateTime={new Date(fetchedAt).toISOString()}>
-                Refreshed {new Date(fetchedAt).toISOString().slice(11, 16)} UTC
+                Data loaded {new Date(fetchedAt).toISOString().slice(11, 16)} UTC
               </time>
             </span>
           </div>}

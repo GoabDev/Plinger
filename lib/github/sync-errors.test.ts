@@ -10,6 +10,14 @@ describe("sync failure descriptions", () => {
     expect(describeSyncError(new Error("Scouter has no saved GitHub PAT"))).toContain("no saved GitHub PAT");
   });
 
+  it("distinguishes Supabase timestamp rejection from invalid credentials", () => {
+    const description = describeSyncError({ code: "PGRST303", message: "JWT issued at future" });
+    expect(description).toContain("token timestamp mismatch");
+    expect(description).toContain("PostgREST version");
+    expect(description).not.toContain("Check SUPABASE_SECRET_KEY");
+    expect(describeSyncError({ code: "PGRST303", message: "Invalid JWT" })).toContain("database access was denied");
+  });
+
   it("distinguishes expired tokens from encryption-key problems", () => {
     expect(describeSyncError(new Error("GitHub token validation failed: 401"))).toContain("invalid or expired");
     expect(describeSyncError(new Error("PAT encryption key must be 32 bytes in base64"))).toContain("PLINGER_PAT_ENCRYPTION_KEY");
