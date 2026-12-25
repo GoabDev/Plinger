@@ -44,6 +44,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       connected={data.hasSupabaseConfig && data.errors.length === 0}
       failed={data.errors.length > 0}
       fetchedAt={Date.now()}
+      syncHealth={data.syncHealth}
     />
   );
 }

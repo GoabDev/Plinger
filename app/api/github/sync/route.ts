@@ -41,7 +41,8 @@ export async function POST(request: Request) {
     if (!parsed.success) {
       return NextResponse.json({ error: "Invalid sync mode" }, { status: 400 });
     }
-    month = parsed.data.month ?? currentMonth();
+    // Automation follows changes across all dates; month filters are for reporting/recovery.
+    month = parsed.data.month ?? "all";
     mode = parsed.data.mode;
     scouterLogin = parsed.data.scouterLogin;
   } else {
@@ -64,7 +65,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "GitHub App credentials are not configured" }, { status: 503 });
   }
 
-  const recentSyncPromise = syncRecentScouterWorkBatch({ concurrency: 3, ...(month !== "all" ? { month } : {}), ...(scouterLogin ? { login: scouterLogin } : {}) }).catch((error) => {
+  // Give scheduled history recovery its own bounded request budget. Quarter-hour
+  // polls handle recent changes; combining both can exhaust the function timeout.
+  const backgroundHistory = authorization !== null && mode === "full" && month === "all" && !scouterLogin;
+  const recentSyncPromise = (backgroundHistory
+    ? Promise.resolve({ scoutersChecked: 0, pagesChecked: 0, issuesChecked: 0, pullRequestsChecked: 0, linksChecked: 0, completed: 0, failed: 0, errors: [] as string[] })
+    : syncRecentScouterWorkBatch({ concurrency: 3, ...(month !== "all" ? { month } : {}), ...(scouterLogin ? { login: scouterLogin } : {}) })).catch((error) => {
     console.error("[github:recent-scouter-sync:batch-failed]", error);
     return {
       scoutersChecked: 0,
@@ -84,7 +90,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error, mode, assignmentSync }, { status: 503 });
   }
 
-  const repositories = mode === "full" && month === "all" && !scouterLogin ? await selectSupabaseRows<RepositoryRow>({
+  const repositories = mode === "full" && month === "all" && !scouterLogin && !backgroundHistory ? await selectSupabaseRows<RepositoryRow>({
     table: "repositories",
     query: { select: "full_name", disabled: "eq.false", order: "updated_at.desc", limit: "10" },
   }) : { data: [] as RepositoryRow[] };
@@ -166,7 +172,7 @@ export async function POST(request: Request) {
     }
   }
 
-  const linkCount = scouterLogin || month !== "all" ? { data: [] as LinkRow[], count: 0, skipped: false, error: undefined } : await selectSupabaseRows<LinkRow>({
+  const linkCount = scouterLogin || month !== "all" || backgroundHistory ? { data: [] as LinkRow[], count: 0, skipped: false, error: undefined } : await selectSupabaseRows<LinkRow>({
     table: "issue_pull_requests",
     query: { select: "github_pull_request_id", limit: "0" },
     count: "exact",

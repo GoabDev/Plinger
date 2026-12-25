@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "./route";
 import { syncRecentScouterWorkBatch, syncScouterAssignmentsBatch } from "../../../../lib/github/assignment-sync";
 import { selectSupabaseRows } from "../../../../lib/supabase/server";
+import { readFileSync } from "node:fs";
 
 vi.mock("../../../../lib/github/monitor", () => ({ syncGitHubSubject: vi.fn(), syncRepositoryIssues: vi.fn() }));
 vi.mock("../../../../lib/supabase/server", () => ({
@@ -37,6 +38,31 @@ function scheduledRequest(mode = "poll", scouterLogin?: string) {
 }
 
 describe("sync failure responses", () => {
+  it("defaults scheduled polls to update checkpoints across all months", async () => {
+    const response = await POST(new Request("https://plinger.example/api/github/sync", {
+      method: "POST", headers: { authorization: "Bearer test-secret", "content-type": "application/json" },
+      body: JSON.stringify({ mode: "poll" }),
+    }));
+    expect(response.status).toBe(200);
+    expect(syncRecentScouterWorkBatch).toHaveBeenCalledWith({ concurrency: 3 });
+    expect((await response.json()).month).toBe("all");
+    expect(syncScouterAssignmentsBatch).not.toHaveBeenCalled();
+  });
+
+  it("makes scheduled full runs advance bounded history recovery", async () => {
+    const response = await POST(new Request("https://plinger.example/api/github/sync", {
+      method: "POST", headers: { authorization: "Bearer test-secret", "content-type": "application/json" },
+      body: JSON.stringify({ mode: "full" }),
+    }));
+    expect(response.status).toBe(200);
+    expect(syncScouterAssignmentsBatch).toHaveBeenCalledWith({ maxScouters: 3, maxPagesPerScouter: 2, concurrency: 2 });
+    expect(syncRecentScouterWorkBatch).not.toHaveBeenCalled();
+    expect(selectSupabaseRows).not.toHaveBeenCalled();
+    const workflow = readFileSync(".github/workflows/sync-github.yml", "utf8");
+    expect(workflow).toContain('${REQUESTED_MONTH:-all}');
+    expect(workflow).not.toContain('${REQUESTED_MONTH:-$(date');
+  });
+
   it("defaults routine sync to the current month without running a full history scan", async () => {
     const response = await POST(new Request("https://plinger.example/api/github/sync", { method: "POST" }));
     expect(response.status).toBe(200);

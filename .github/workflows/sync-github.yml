@@ -14,7 +14,7 @@ on:
           - full
         default: full
       month:
-        description: Activity month (YYYY-MM), or all for history recovery; blank uses current UTC month
+        description: Optional recovery month (YYYY-MM); blank or all syncs changes across every month
         type: string
         required: false
         default: ""
@@ -52,7 +52,7 @@ jobs:
           if [ "$SCHEDULE" = "13 */2 * * *" ]; then mode="full"; fi
           case "$mode" in poll|full) ;; *) echo "Invalid sync mode"; exit 1 ;; esac
 
-          payload=$(jq -n --arg month "${REQUESTED_MONTH:-$(date -u +%Y-%m)}" --arg mode "$mode" --arg scouter "${REQUESTED_SCOUTER:-}" \
+          payload=$(jq -n --arg month "${REQUESTED_MONTH:-all}" --arg mode "$mode" --arg scouter "${REQUESTED_SCOUTER:-}" \
             '{mode: $mode, month: $month} + (if $scouter == "" then {} else {scouterLogin: $scouter} end)')
 
           curl --fail-with-body --silent --show-error \

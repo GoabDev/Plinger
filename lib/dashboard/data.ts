@@ -1,6 +1,7 @@
 import { currentMonth, monthQuery, monthBounds, inActivityMonth } from "../activity-month";
 import { selectAllSupabaseRows, selectSupabaseRows } from "../supabase/server";
 import { getScouterDirectory } from "./scouters";
+import { getSyncHealth } from "./sync-health";
 
 export type RepositoryRow = {
   id: string;
@@ -88,7 +89,7 @@ export async function getDashboardData(month = currentMonth()) {
       select:
         "id,github_issue_id,github_issue_number,title,state,url,assignee_logins,labels,opened_at,closed_at,updated_at",
       state: "eq.open",
-      ...monthQuery(month, "opened_at"),
+      // Outstanding work carries over between waves, regardless of creation date.
       order: "updated_at.desc,github_issue_id.asc",
     },
   });
@@ -121,6 +122,7 @@ export async function getDashboardData(month = currentMonth()) {
     },
   });
   const scoutersPromise = getScouterDirectory(true);
+  const syncHealthPromise = getSyncHealth();
   const pullRequestsPromise = selectAllSupabaseRows<PullRequestRow>({
     table: "pull_requests",
     query: {
@@ -128,7 +130,7 @@ export async function getDashboardData(month = currentMonth()) {
       ...(month === "all" ? {} : { or: ["opened_at", "closed_at", "merged_at"].map((column) => {
         const { start, end } = monthBounds(month);
         return `and(${column}.gte.${start},${column}.lt.${end})`;
-      }).join(",").replace(/^(.+)$/, "($1)") }),
+      }).concat("and(state.eq.open,merged.eq.false)").join(",").replace(/^(.+)$/, "($1)") }),
       order: "updated_at.desc,github_pull_request_id.asc",
     },
   });
@@ -156,6 +158,7 @@ export async function getDashboardData(month = currentMonth()) {
     installations,
     scouters,
     links,
+    syncHealth,
   ] = await Promise.all([
     repositoriesPromise,
     openIssuesPromise,
@@ -165,12 +168,13 @@ export async function getDashboardData(month = currentMonth()) {
     installationsPromise,
     scoutersPromise,
     linksPromise,
+    syncHealthPromise,
   ]);
   // Related work is context, not an entry in the selected month's lists.
   // Keeping it separate prevents the period filter from hiding genuine GitHub links.
   const issueIds = new Set([...openIssues.data, ...closedIssues.data].map((issue) => issue.github_issue_id));
   const prIds = new Set(pullRequests.data
-    .filter((pr) => inActivityMonth(pr.merged ? pr.merged_at : pr.state === "closed" ? pr.closed_at : pr.opened_at, month))
+    .filter((pr) => (!pr.merged && pr.state === "open") || inActivityMonth(pr.merged ? pr.merged_at : pr.closed_at, month))
     .map((pr) => pr.github_pull_request_id));
   const [relatedIssues, relatedPullRequests] = await Promise.all([
     loadRelatedRows<IssueRow>("issues", "github_issue_id", links.data.map((link) => link.github_issue_id).filter((id) => !issueIds.has(id)),
@@ -180,7 +184,7 @@ export async function getDashboardData(month = currentMonth()) {
   ]);
   const openPullRequests = {
     ...pullRequests,
-    data: pullRequests.data.filter((pr) => !pr.merged && inActivityMonth(pr.state === "closed" ? pr.closed_at : pr.opened_at, month)),
+    data: pullRequests.data.filter((pr) => !pr.merged && (pr.state === "open" || inActivityMonth(pr.closed_at, month))),
   };
   const mergedPullRequests = {
     ...pullRequests,
@@ -199,6 +203,7 @@ export async function getDashboardData(month = currentMonth()) {
     recentEvents,
     installations,
     scouters,
+    syncHealth,
     hasSupabaseConfig:
       !repositories.skipped &&
       !openIssues.skipped &&
